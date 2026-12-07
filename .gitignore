@@ -1,0 +1,27 @@
+# Ignorar todo por defecto (nada de videos, imagenes, modelos 3D, zips, audio ni binarios)
+*
+
+# Permitir recorrer carpetas (excepto carpetas generadas o pesadas)
+!*/
+**/[Ll]ibrary/
+**/[Tt]emp/
+**/[Oo]bj/
+**/[Bb]uild/
+**/[Bb]uilds/
+**/[Ll]ogs/
+**/[Uu]ser[Ss]ettings/
+**/MemoryCaptures/
+**/Recordings/
+/assets/
+**/.vs/
+**/.vscode/
+**/.idea/
+
+# Permitir SOLO archivos de codigo y archivos de lectura
+!.gitignore
+!*.md
+!*.cs
+!*.shader
+!*.hlsl
+!Packages/manifest.json
+!ProjectSettings/ProjectVersion.txt
