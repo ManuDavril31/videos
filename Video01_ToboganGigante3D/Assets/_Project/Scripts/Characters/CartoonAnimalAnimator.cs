@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Video01.Characters
@@ -15,17 +16,25 @@ namespace Video01.Characters
 
     /// <summary>
     /// Animador natural y fluido para animales 3D:
-    /// - Transiciones suaves (Lerp) entre estados para evitar saltos bruscos.
-    /// - Movimientos naturales y proporcionales (respiracion sutil, trote organico sin tambaleo exagerado,
-    ///   inclinacion realista al saltar y baile alegre).
-    /// - Sincroniza automaticamente AnimState del Animator real (ej. Gorila) y dispara evento de paso
-    ///   para reproducir sonidos de pisadas al caminar.
+    /// - Reproduce automaticamente los clips esqueleticos reales de modelos .glb (tanto Legacy Animation
+    ///   importados por glTFast como Mecanim AnimatorController).
+    /// - Mapea cada estado (Idle, Walk, Run, Jump, Talk, Dance, Slide) al clip correspondiente con CrossFade suave.
+    /// - Si un modelo no tiene clips esqueleticos, usa animacion procedural organica de respaldo.
     /// </summary>
     public class CartoonAnimalAnimator : MonoBehaviour
     {
         public Transform visualRoot;
         public AnimalMood currentMood = AnimalMood.Idle;
         public float animSpeed = 1f;
+
+        [Header("Clips Esqueleticos (.glb / Legacy Animation)")]
+        public string clipIdle;
+        public string clipWalk;
+        public string clipRun;
+        public string clipJump;
+        public string clipTalk;
+        public string clipDance;
+        public string clipSlide;
 
         /// <summary>Se dispara en cada pisada natural al caminar/correr (para reproducir SFX de pasos).</summary>
         public System.Action OnFootstep;
@@ -34,6 +43,9 @@ namespace Video01.Characters
         private Quaternion _baseLocalRot;
         private Vector3 _baseLocalScale;
         private Animator _animator;
+        private Animation _legacyAnim;
+        private bool _hasSkeletalAnim;
+        private string _activeLegacyClip;
         private float _phaseOffset;
         private bool _initialized;
 
@@ -45,6 +57,12 @@ namespace Video01.Characters
         private void Awake()
         {
             InitializeIfNeeded();
+        }
+
+        private void Start()
+        {
+            // Arrancar la animacion esqueletica inicial (Idle) inmediatamente al iniciar Play Mode
+            SetMood(currentMood);
         }
 
         public void InitializeIfNeeded()
@@ -60,7 +78,21 @@ namespace Video01.Characters
                 _baseLocalRot = visualRoot.localRotation;
                 _baseLocalScale = visualRoot.localScale;
             }
-            _animator = GetComponentInChildren<Animator>();
+
+            _legacyAnim = GetComponentInChildren<Animation>(true);
+            _animator = GetComponentInChildren<Animator>(true);
+
+            if (_legacyAnim != null && _legacyAnim.GetClipCount() > 0)
+            {
+                _hasSkeletalAnim = true;
+                _legacyAnim.playAutomatically = false;
+                AutoPopulateMissingLegacyClipNames();
+            }
+            else if (_animator != null && _animator.runtimeAnimatorController != null)
+            {
+                _hasSkeletalAnim = true;
+            }
+
             _phaseOffset = Random.Range(0f, 6.28f);
             _initialized = true;
         }
@@ -70,8 +102,40 @@ namespace Video01.Characters
             InitializeIfNeeded();
             currentMood = mood;
 
+            // 1. Prioridad: Legacy Animation (formato por defecto de glTFast para archivos .glb)
+            if (_legacyAnim != null && _legacyAnim.GetClipCount() > 0)
+            {
+                string clipName = ResolveLegacyClipForMood(mood);
+                if (!string.IsNullOrEmpty(clipName) && _legacyAnim.GetClip(clipName) != null)
+                {
+                    AnimationState st = _legacyAnim[clipName];
+                    if (st != null)
+                    {
+                        st.wrapMode = WrapMode.Loop;
+                        st.speed = animSpeed;
+                    }
+
+                    if (_activeLegacyClip != clipName || !_legacyAnim.isPlaying)
+                    {
+                        _legacyAnim.CrossFade(clipName, 0.22f, PlayMode.StopAll);
+                        _activeLegacyClip = clipName;
+                    }
+                    return;
+                }
+            }
+
+            // 2. Mecanim AnimatorController (si el modelo fue importado como Generic/Humanoid)
             if (_animator != null && _animator.runtimeAnimatorController != null)
             {
+                _animator.speed = animSpeed;
+                int moodHash = Animator.StringToHash(mood.ToString());
+                if (_animator.HasState(0, moodHash))
+                {
+                    _animator.CrossFadeInFixedTime(moodHash, 0.22f, 0);
+                    return;
+                }
+
+                // Compatibilidad con controladores previos basados en parametro entero "AnimState"
                 int state = 0;
                 switch (mood)
                 {
@@ -83,13 +147,95 @@ namespace Video01.Characters
                     case AnimalMood.Dance: state = 5; break;
                     case AnimalMood.Slide: state = 2; break;
                 }
-                _animator.SetInteger("AnimState", state);
+                foreach (AnimatorControllerParameter p in _animator.parameters)
+                {
+                    if (p.name == "AnimState" && p.type == AnimatorControllerParameterType.Int)
+                    {
+                        _animator.SetInteger("AnimState", state);
+                        break;
+                    }
+                }
             }
+        }
+
+        private void AutoPopulateMissingLegacyClipNames()
+        {
+            List<string> names = new List<string>();
+            foreach (AnimationState st in _legacyAnim)
+            {
+                if (st != null && !string.IsNullOrEmpty(st.name)) names.Add(st.name);
+            }
+            if (names.Count == 0) return;
+
+            if (string.IsNullOrEmpty(clipIdle))  clipIdle  = FindBestClip(names, new[] { "idle", "stand_00", "stand", "breath" }, names[0]);
+            if (string.IsNullOrEmpty(clipWalk))  clipWalk  = FindBestClip(names, new[] { "walkslow", "walk", "trot", "run" }, clipIdle);
+            if (string.IsNullOrEmpty(clipRun))   clipRun   = FindBestClip(names, new[] { "runing", "loco_run", "run", "sprint", "walk" }, clipWalk);
+            if (string.IsNullOrEmpty(clipJump))  clipJump  = FindBestClip(names, new[] { "jump", "attackjump", "run", "walk" }, clipRun);
+            if (string.IsNullOrEmpty(clipTalk))  clipTalk  = FindBestClip(names, new[] { "roar", "stomp", "yawn", "growl", "attack", "stand_01" }, clipIdle);
+            if (string.IsNullOrEmpty(clipDance)) clipDance = FindBestClip(names, new[] { "stomp", "roar", "jump", "attack", "run" }, clipTalk);
+            if (string.IsNullOrEmpty(clipSlide)) clipSlide = FindBestClip(names, new[] { "jump", "stand_01", "idle", "run" }, clipIdle);
+        }
+
+        private string ResolveLegacyClipForMood(AnimalMood mood)
+        {
+            switch (mood)
+            {
+                case AnimalMood.Idle:  return clipIdle;
+                case AnimalMood.Walk:  return clipWalk;
+                case AnimalMood.Run:   return clipRun;
+                case AnimalMood.Jump:  return clipJump;
+                case AnimalMood.Talk:  return clipTalk;
+                case AnimalMood.Dance: return clipDance;
+                case AnimalMood.Slide: return clipSlide;
+                default:               return clipIdle;
+            }
+        }
+
+        private static string FindBestClip(List<string> names, string[] keywords, string fallback)
+        {
+            foreach (string kw in keywords)
+            {
+                for (int i = 0; i < names.Count; i++)
+                {
+                    string low = names[i].ToLowerInvariant();
+                    if (low.Contains("death") || low.Contains("die") || low.Contains("back")) continue;
+                    if (low.Contains(kw)) return names[i];
+                }
+            }
+            return fallback;
         }
 
         private void LateUpdate()
         {
             if (!_initialized || visualRoot == null) return;
+
+            // Si el animal ya esta reproduciendo animaciones esqueleticas reales (.glb),
+            // NO sobreescribimos con rebotes artificiales para que sus patas y cuerpo se muevan natural.
+            if (_hasSkeletalAnim)
+            {
+                // Garantizar bucle continuo si un clip Mecanim fue importado sin loopTime
+                if (_legacyAnim == null && _animator != null && _animator.runtimeAnimatorController != null)
+                {
+                    AnimatorStateInfo info = _animator.GetCurrentAnimatorStateInfo(0);
+                    if (!info.loop && info.normalizedTime >= 0.98f && !_animator.IsInTransition(0))
+                    {
+                        _animator.Play(info.fullPathHash, 0, 0f);
+                    }
+                }
+
+                float tReal = Time.time * animSpeed + _phaseOffset;
+                if (currentMood == AnimalMood.Walk || currentMood == AnimalMood.Run)
+                {
+                    float freq = currentMood == AnimalMood.Run ? 9.0f : 6.0f;
+                    float s = Mathf.Sign(Mathf.Sin(tReal * freq));
+                    if (s != _lastStepSign)
+                    {
+                        _lastStepSign = s;
+                        OnFootstep?.Invoke();
+                    }
+                }
+                return;
+            }
 
             float t = Time.time * animSpeed + _phaseOffset;
             Vector3 targetPos = Vector3.zero;
@@ -99,7 +245,6 @@ namespace Video01.Characters
             switch (currentMood)
             {
                 case AnimalMood.Idle:
-                    // Respiracion suave y mirada natural (sin balanceo artificial)
                     float breath = Mathf.Sin(t * 2.0f);
                     targetScale = new Vector3(1f - breath * 0.018f, 1f + breath * 0.024f, 1f - breath * 0.018f);
                     targetEuler = new Vector3(
@@ -111,7 +256,6 @@ namespace Video01.Characters
                     break;
 
                 case AnimalMood.Walk:
-                    // Trote suave y natural: leve inclinacion frontal, rebote organico y pisadas
                     float stepWave = Mathf.Sin(t * 6.2f);
                     float stepLift = Mathf.Abs(stepWave);
                     targetPos.y = stepLift * 0.14f;
@@ -153,7 +297,6 @@ namespace Video01.Characters
                     break;
 
                 case AnimalMood.Talk:
-                    // Gestos expresivos y naturales al saludar o hablar
                     float nod = Mathf.Sin(t * 7.5f);
                     targetPos.y = Mathf.Abs(nod) * 0.08f;
                     targetEuler = new Vector3(
@@ -165,7 +308,6 @@ namespace Video01.Characters
                     break;
 
                 case AnimalMood.Dance:
-                    // Baile alegre y ritmico pero natural
                     float beat = t * 6.8f;
                     float hop = Mathf.Abs(Mathf.Sin(beat));
                     targetPos.y = hop * 0.34f;
@@ -183,7 +325,6 @@ namespace Video01.Characters
                     break;
             }
 
-            // Suavizado continuo para transiciones organicas entre estados
             float blend = Mathf.Clamp01(Time.deltaTime * 10f);
             _curPosOff = Vector3.Lerp(_curPosOff, targetPos, blend);
             _curEulerOff = Vector3.Lerp(_curEulerOff, targetEuler, blend);

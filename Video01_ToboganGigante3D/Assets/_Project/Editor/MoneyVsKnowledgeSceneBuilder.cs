@@ -348,6 +348,7 @@ namespace Video01.EditorTools
                 sun.transform.rotation = Quaternion.Euler(46f, -30f, 0f);
             }
 
+#if UNITY_RENDER_PIPELINE_UNIVERSAL
             VolumeProfile prof = AssetDatabase.LoadAssetAtPath<VolumeProfile>($"{SettingsFolder}/Video01_PostProcessProfile.asset");
             if (prof != null)
             {
@@ -356,6 +357,7 @@ namespace Video01.EditorTools
                 vol.isGlobal = true;
                 vol.sharedProfile = prof;
             }
+#endif
         }
 
         private static Material CreateTexMat(string name, string texPath, Color tint, float smoothness, Vector2 tiling)

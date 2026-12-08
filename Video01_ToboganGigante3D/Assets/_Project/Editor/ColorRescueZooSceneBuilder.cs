@@ -590,6 +590,7 @@ namespace Video01.EditorTools
                 sun.transform.rotation = Quaternion.Euler(42f, -34f, 0f);
             }
 
+#if UNITY_RENDER_PIPELINE_UNIVERSAL
             VolumeProfile prof = AssetDatabase.LoadAssetAtPath<VolumeProfile>($"{SettingsFolder}/Video01_PostProcessProfile.asset");
             if (prof != null)
             {
@@ -598,6 +599,7 @@ namespace Video01.EditorTools
                 vol.isGlobal = true;
                 vol.sharedProfile = prof;
             }
+#endif
         }
 
         private static GameObject CreateCube(string name, Vector3 pos, Vector3 scale, Material mat, bool keepCol)

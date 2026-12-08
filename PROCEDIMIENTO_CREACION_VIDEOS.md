@@ -14,55 +14,68 @@
 
 ---
 
-## 2. Preparación de Personajes y Assets 3D
+## 2. Preparación del Entorno Unity, Personajes y Assets 3D
 
-1. **Modelos con esqueleto animado (*Rigged*):**
-   * Priorizar siempre personajes 3D con huesos y animaciones base (*Idle, Walk, Run, Jump, Celebrate*).
-   * Normalizar la altura de todos los personajes para que los protagonistas se vean **grandes y claros en pantalla** (con los pies apoyados exactamente en el suelo).
-2. **Conservar las texturas originales al cambiar de color:**
-   * Al transformar el color de un personaje, aplicar el tinte **multiplicado sobre su textura original** para que nunca se pierdan los ojos, el pelaje, las rayas ni el volumen. Evitar colores planos lisos sin detalle.
-3. **Props y entorno esculpidos:**
-   * Usar modelos 3D reales con bordes suavizados y curvas (vehículos, puertas, puentes, árboles, toboganes, cajas) en lugar de depender únicamente de cubos o cilindros básicos.
+1. **Paquetes y compatibilidad en Unity 6:**
+   * Instalar siempre **`glTFast`** (`com.unity.cloud.gltfast`) para importar `.glb`, **`Unity UI`** (`com.unity.ugui`) y **`Recorder`** (`com.unity.recorder >= 5.1.8` en Unity 6.6+ para evitar errores de `GetInstanceID`/`GetEntityId`).
+   * Verificar antes de crear materiales si el proyecto usa **Built-in Render Pipeline** o **URP**: aplicar propiedades compatibles (`_Color`/`_BaseColor`, `_Glossiness`/`_Smoothness`, `baseColorFactor` para glTFast) y proteger referencias de URP (`VolumeProfile`) con `#if UNITY_RENDER_PIPELINE_UNIVERSAL`.
+2. **Modelos `.glb` con esqueleto animado (*Rigged*) y orientación verificada:**
+   * Priorizar siempre personajes 3D con huesos y reproducir sus **clips esqueléticos reales** (soportar tanto **Legacy `Animation`**, formato por defecto de `glTFast`, con `CrossFade` y `WrapMode.Loop`, como **Mecanim `AnimatorController`**). Al usar huesos reales, desactivar el bamboleo procedural rígido.
+   * Mapear cuidadosamente cada estado (*Idle, Walk, Run, Jump, Slide, Dance*) a clips adecuados y **evitar clips de ataque/golpeo o salto brusco** al bajar toboganes o cruzar piscinas.
+   * **Alineación frontal exacta (`+Z`):** calcular el ángulo real desde los huesos de cabeza vs. cola/pelvis **sin redondear a 90°**, ya que algunos `.glb` vienen exportados en diagonal (ej. `-48.6°`).
+   * Normalizar la altura para que los protagonistas se vean **grandes y claros en pantalla** (`4.5–6 m` en circuitos amplios, con las patas apoyadas exactamente en `y = 0`).
+3. **Props `.glb` (toboganes, árboles, trampolines, balones):**
+   * **Nunca sobreescribir `localRotation` en la raíz del prefab `.glb`** (para no destruir la conversión `Z-up → Y-up` de `glTFast`). Usar siempre una jerarquía limpia: `ScaleHolder` (alineado al mundo) → `YawPivot` (giro en Y) → instancia `.glb` intacta, y **escalar siempre antes de rotar** para no deformar proporciones ni variar tamaños.
+   * Inspeccionar las sub-mallas de modelos de Sketchfab y **ocultar geometría extra incrustada** (domos o placas cuadradas de pasto/tierra, pelotas decorativas sobre trampolines) antes de calcular los *bounds*.
+4. **Conservar texturas originales y modelos multimaterial al cambiar de color:**
+   * Al transformar o variar el color de un personaje o prop, aplicar el tinte **multiplicado sobre su textura original** (`baseColorFactor` / `_Color`) para conservar ojos, pelaje, costuras o gajos.
+   * En modelos multimaterial (como `soccer_ball.glb` con `Black_s` y `White_s`), **nunca sobreescribir `sharedMaterial` único**: clonar y teñir únicamente el material claro (`White_s`) dejando intactos los detalles oscuros (`Black_s`).
 
 ---
 
 ## 3. Diseño de Escenarios, Colores e Iluminación
 
-* **Escenarios amplios y recorridos largos:** Diseñar pistas generosas para que cada recorrido dure al menos **10–15 segundos** y no se sienta apresurado. Acompañar el fondo con colinas, árboles, nubes y agua estilizada para dar profundidad.
-* **Colores saturados sin brillo quemado:**
-  * Usar paletas primarias y neón de alto contraste (azul, verde, rojo, rosa, amarillo), pero **controlar el brillo especular** (mantener superficies semimate/satinadas para que la luz del sol no queme los colores a blanco).
+* **Escenarios mega-amplios y estaciones bien separadas:**
+  * Dejar **18 a 28 metros libres** entre cada estación para que los obstáculos nunca se vean amontonados y para que los objetos con física (bloques, balones) no caigan sobre la siguiente estación.
+  * Dimensionar casitas/cabinas con profundidad suficiente (`≥ 12 m` para animales grandes) para que **nunca sobresalgan hocicos ni colas** con las puertas cerradas.
+  * Acompañar el fondo con colinas, árboles 3D reales y rocas **alejados a los costados** (`|x| >= 48–56 m`) para que ninguna hoja o roca tape las cámaras laterales.
+* **Colores vibrantes, acabado plástico y variedad visual:**
+  * Usar paletas primarias y neón de alto contraste con **un color diferente por carril** (cabinas, toboganes, trampolines, aros y cúpulas finales).
+  * Aplicar **acabado plástico brillante estilo juguete 3D** en los props coloridos (manteniendo césped, tierra y rocas más naturales) y dar **movimiento continuo** a los elementos clave (aros 3D giratorios, cúpulas finales con rebote elástico) para mantener la atención visual.
 * **Iluminación y volumen:**
-  * Combinar una luz direccional cálida con sombras suaves, iluminación ambiental diferenciada (cielo, horizonte y suelo), *Tonemapping* equilibrado y *Ambient Occlusion* (AO) para dar profundidad real en esquinas e interiores.
+  * Combinar una luz direccional cálida con sombras suaves, iluminación ambiental diferenciada (cielo, horizonte y suelo) y niebla lejana suave para dar profundidad sin quemar los colores.
 
 ---
 
 ## 4. Animación, Movimiento Natural y Mecánicas
 
 * **Coreografía controlada (sin atascos):**
-  * Controlar el desplazamiento principal de los personajes de forma guiada y determinista (no con física libre) para evitar que se atasquen, vuelquen o salgan de la pista.
+  * Controlar el desplazamiento principal de los personajes de forma guiada y determinista (sin física libre en animales) para evitar que se atasquen, vuelquen o salgan de la pista.
+* **Contacto exacto en toboganes y rampas (cero hundimientos):**
+  * Escalar y alinear el tobogán usando los *bounds* de la **canaleta** (no de los barandales) para que su borde superior quede al ras exacto de la plataforma superior.
+  * Colocar un `MeshCollider` en la canaleta y usar `Physics.RaycastAll` filtrado **exclusivamente al grupo de toboganes**, con transición suave de entrada y salida, para que el personaje apoye siempre sobre la superficie real sin hundirse ni dar saltos bruscos.
+* **Anticipación elástica en trampolines:**
+  * Dividir el lanzamiento en 2 tiempos visibles: primero **compresión hacia abajo** (`~0.3 s`) del trampolín junto con el animal (disparando también la animación embebida del `.glb` si existe), y luego **rebote elástico amortiguado** al lanzarlo por el aire.
 * **Física real solo en objetos destruibles:**
-  * Reservar la simulación física para pilas de pelotas, muros de bloques o piezas que deben desmoronarse y rodar de forma natural al recibir un impacto.
-* **Movimientos orgánicos:**
-  * Usar transiciones suaves entre estados (respiración leve en reposo, trote natural sin bamboleos exagerados, giros graduales antes de caminar).
-  * Al montar vehículos o plataformas móviles, fijar al personaje directamente a un punto de anclaje del vehículo para que no flote ni se desfase.
+  * Reservar `Rigidbody` + `SphereCollider`/`BoxCollider` para pirámides de balones (`soccer_ball.glb`) o muros de bloques, manteniéndolos en `isKinematic = true` hasta el instante exacto del impacto y aplicando `AddExplosionForce` + partículas.
 
 ---
 
 ## 5. Dirección de Cámara Cinematográfica
 
-* **Seguimiento confiable y libre de obstrucciones:**
-  * La cámara debe seguir continuamente al protagonista o grupo activo y detectar obstáculos entre la cámara y el personaje para evitar que paredes, arcos o pilares tapen la escena.
-* **Encuadres cómodos y sin recortes:**
-  * Mantener distancias amplias y ángulos diagonales elevados que muestren tanto al personaje completo como la estación/obstáculo.
-  * **Nunca** colocar la cámara pegada a la espalda de un personaje ni usar zoom artificial en la vista previa al revisar encuadres.
-* **Ritmo de edición en cámara:**
-  * Alternar planos generales aéreos (para presentar el circuito), planos laterales siguiendo la acción y **cortes secos** hacia planos frontales limpios en los momentos clave (transformaciones, activación de botones, apertura de puertas y celebración final).
+* **Distancia amplia de cuerpo completo y seguimiento fluido:**
+  * Mantener distancias amplias (`18 a 23 m` con `FOV ~46°` para personajes grandes) para ver siempre al **animal 100 % completo de pies a cabeza** junto con el obstáculo.
+  * Evitar que la detección de obstáculos de cámara (`obstacleMask`) rebote contra colliders de bloques voladores o el `MeshCollider` del tobogán, y evitar arcos/marcos con pilares que tapen la acción (preferir aros 3D flotantes giratorios).
+* **Ritmo dinámico sin monotonía:**
+  * Abrir con un **plano general aéreo** que muestre todo el circuito.
+  * En toboganes, usar **toma 100 % frontal moviéndose junto con el animal** durante la bajada.
+  * Alternar planos frontales, laterales elevados y diagonales opuestos en cada estación — y alternar el lado de las cámaras entre turnos — para que el video nunca se sienta repetitivo.
 
 ---
 
 ## 6. Elementos Visuales 2D en Pantalla
 
-* Agregar textos emergentes breves y muy legibles en momentos clave (por ejemplo, el nombre del color cuando un personaje se transforma) con tipografía gruesa, borde oscuro y animación elástica, asegurándose de que la cámara de renderizado los capture en el video final.
+* Mantener la pantalla **100 % limpia y sin textos** en videos puramente visuales (estilo universal sin idioma). Solo agregar letreros 2D emergentes con borde oscuro y animación elástica cuando el concepto del episodio lo requiera explícitamente, verificando que la cámara de renderizado los capture.
 
 ---
 
